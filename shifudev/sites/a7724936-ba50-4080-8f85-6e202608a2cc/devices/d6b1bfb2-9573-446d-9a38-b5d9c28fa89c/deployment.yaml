@@ -1,0 +1,80 @@
+apiVersion: shifu.edgenesis.io/v1alpha1
+kind: EdgeDevice
+metadata:
+  name: acrel-meter
+  namespace: devices
+spec:
+  address: /dev/ttyUSB0
+  protocol: modbus-rtu
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: acrel-meter-config
+  namespace: deviceshifu
+data:
+  driverProperties: |
+    driverSku: acrel-meter
+  instructions: |
+    instructions: {}
+  telemetries: |
+    telemetrySettings:
+      telemetryUpdateIntervalInMilliseconds: 30000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acrel-meter
+  namespace: deviceshifu
+spec:
+  selector: {app: acrel-meter}
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acrel-meter
+  namespace: deviceshifu
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: acrel-meter}
+  template:
+    metadata:
+      labels: {app: acrel-meter}
+    spec:
+      serviceAccountName: edgedevice-sa
+      securityContext:
+        supplementalGroups: [46]
+      containers:
+        - name: deviceshifu
+          securityContext:
+            privileged: true
+          image: registry.test.shifu.dev/shifuagent/deviceshifu-shifudev-d6b1bfb2-9573-446d-9a38-b5d9c28fa89c@sha256:65d01b3e4e97675deeb75c8dcba26b641233e73d857e56880ed69be69a2671ba
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: EDGEDEVICE_NAME, value: acrel-meter}
+            - {name: EDGEDEVICE_NAMESPACE, value: devices}
+            - {name: SHIFU_API_GROUP, value: shifu.edgenesis.io}
+            - {name: SHIFU_API_VERSION, value: v1alpha1}
+            - {name: SHIFU_API_PLURAL, value: edgedevices}
+            - name: MQTT_BROKER_ADDRESS
+              valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_BROKER_ADDRESS, optional: true}}
+            - name: MQTT_USERNAME
+              valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_USERNAME, optional: true}}
+            - name: MQTT_PASSWORD
+              valueFrom: {secretKeyRef: {name: shifu-mqtt, key: MQTT_PASSWORD, optional: true}}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8080}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: config, mountPath: /etc/edgedevice/config, readOnly: true}
+            - {name: serial, mountPath: /dev/ttyUSB0}
+      volumes:
+        - name: config
+          configMap: {name: acrel-meter-config}
+        - name: serial
+          hostPath: {path: /dev/ttyUSB0, type: CharDevice}
