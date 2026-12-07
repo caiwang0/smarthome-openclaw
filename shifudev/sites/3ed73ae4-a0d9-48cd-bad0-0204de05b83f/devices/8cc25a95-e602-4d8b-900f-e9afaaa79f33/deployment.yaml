@@ -1,0 +1,187 @@
+---
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "acrel-meter-config",
+    "namespace": "deviceshifu"
+  },
+  "data": {
+    "driverProperties": "{}",
+    "instructions": "{}",
+    "telemetries": "{}"
+  }
+}
+---
+{
+  "apiVersion": "shifu.edgenesis.io/v1alpha1",
+  "kind": "EdgeDevice",
+  "metadata": {
+    "name": "acrel-meter",
+    "namespace": "devices"
+  },
+  "spec": {
+    "sku": "DTSD1352-C",
+    "connection": "Serial",
+    "address": "/dev/ttyUSB0",
+    "protocol": "modbus-rtu"
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "name": "deviceshifu-acrel",
+    "namespace": "deviceshifu"
+  },
+  "spec": {
+    "selector": {
+      "app": "deviceshifu-acrel"
+    },
+    "ports": [
+      {
+        "port": 80,
+        "targetPort": 8080
+      }
+    ]
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "deviceshifu-acrel",
+    "namespace": "deviceshifu"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "app": "deviceshifu-acrel"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "deviceshifu-acrel"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "edgedevice-sa",
+        "securityContext": {
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "supplementalGroups": [
+            20
+          ]
+        },
+        "containers": [
+          {
+            "name": "deviceshifu",
+            "image": "registry.test.shifu.dev/shifuagent/deviceshifu-shifudev-8cc25a95-e602-4d8b-900f-e9afaaa79f33@sha256:3ba680e986dd80e15976b913812b524d8339b753a918938fb897e27f94da109f",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "env": [
+              {
+                "name": "EDGEDEVICE_NAME",
+                "value": "acrel-meter"
+              },
+              {
+                "name": "EDGEDEVICE_NAMESPACE",
+                "value": "devices"
+              },
+              {
+                "name": "SHIFU_API_GROUP",
+                "value": "shifu.edgenesis.io"
+              },
+              {
+                "name": "SHIFU_API_VERSION",
+                "value": "v1alpha1"
+              },
+              {
+                "name": "SHIFU_API_PLURAL",
+                "value": "edgedevices"
+              },
+              {
+                "name": "DEVICE_ID",
+                "value": "aa9607eb-0c6b-4c5d-8802-9b388f6f0da6"
+              },
+              {
+                "name": "MQTT_BROKER_ADDRESS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "shifu-mqtt",
+                    "key": "MQTT_BROKER_ADDRESS",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MQTT_USERNAME",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "shifu-mqtt",
+                    "key": "MQTT_USERNAME",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MQTT_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "shifu-mqtt",
+                    "key": "MQTT_PASSWORD",
+                    "optional": true
+                  }
+                }
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8080
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 10
+            },
+            "volumeMounts": [
+              {
+                "name": "config",
+                "mountPath": "/etc/edgedevice/config",
+                "readOnly": true
+              },
+              {
+                "name": "serial",
+                "mountPath": "/dev/ttyUSB0"
+              }
+            ],
+            "securityContext": {
+              "privileged": true
+            }
+          }
+        ],
+        "volumes": [
+          {
+            "name": "config",
+            "configMap": {
+              "name": "acrel-meter-config"
+            }
+          },
+          {
+            "name": "serial",
+            "hostPath": {
+              "path": "/dev/ttyUSB0",
+              "type": "CharDevice"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
